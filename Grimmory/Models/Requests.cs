@@ -77,6 +77,18 @@ namespace Grimmory.Models
     }
 
     /// <summary>
+    /// Update personal rating request model
+    /// </summary>
+    public class UpdateRatingRequest
+    {
+        [JsonProperty("ids")]
+        public List<int> Ids { get; set; }
+
+        [JsonProperty("rating")]
+        public int Rating { get; set; }
+    }
+
+    /// <summary>
     /// Update book tags request model
     /// </summary>
     public class UpdateBookTagsRequest
@@ -95,6 +107,24 @@ namespace Grimmory.Models
     {
         [JsonProperty("tags")]
         public List<string> Tags { get; set; }
+    }
+
+    /// <summary>
+    /// Update book subtitle request model. Has no tags field, so the tags stay as they are.
+    /// </summary>
+    public class UpdateBookSubtitleRequest
+    {
+        [JsonProperty("metadata")]
+        public BookSubtitleUpdate Metadata { get; set; }
+
+        [JsonProperty("clearFlags")]
+        public ClearFlags ClearFlags { get; set; }
+    }
+
+    public class BookSubtitleUpdate
+    {
+        [JsonProperty("subtitle")]
+        public string Subtitle { get; set; }
     }
 
     /// <summary>

@@ -19,10 +19,15 @@ It targets barcode-scanner usage on legacy mobile devices.
 - Automatic re-login when the session expires
 - ISBN search triggered by releasing the scanner button (key code 132)
 - Server-side book lookup by ISBN-13 or ISBN-10, matching either form (spaces/hyphens are ignored)
-- If found: displays title, authors, read status, tags, and cover image
+- Book tab: cover, title, subtitle, authors, year, pages, language, series, shelves, read status, and personal rating
+- Info tab: publisher, date, genres, library, date added and finished, and description
+- Tags tab: the book's own tags are listed first
+- History tab: the last 100 scans; tap one to open the book again
+- A scan on any tab goes to the ISBN box
 - If missing: optional create flow for physical book
 - ISBN metadata lookup before creating missing books
 - Read status updates pushed to server
+- Personal rating from 0.5 to 5 in half stars, pushed to server
 - Tag updates pushed to server with debounce (to avoid request spam)
 
 ## Solution Structure
@@ -33,17 +38,22 @@ It targets barcode-scanner usage on legacy mobile devices.
 - `Grimmory/Forms/MainForm*.cs` - UI split by concern:
   - `Forms/MainForm.Authentication.cs` - login and auto-connect
   - `Forms/MainForm.BookSearch.cs` - ISBN search and create flow
+  - `Forms/MainForm.BookView.cs` - display of the current book
   - `Forms/MainForm.BookCover.cs` - asynchronous cover loading
   - `Forms/MainForm.ReadStatus.cs` - read-status update flow
+  - `Forms/MainForm.Rating.cs` - personal rating
+  - `Forms/MainForm.History.cs` - scan history
   - `Forms/MainForm.Tags.cs` - tag rendering and debounced updates
   - `Forms/MainForm.Settings.cs` - settings load/save
   - `Forms/MainForm.UIHelpers.cs` - UI state and invoke helpers
+- `Grimmory/Controls/*.cs` - self-drawn controls (book header, facts, history list) and colors
 - `Grimmory/Forms/LoadingForm*.cs` - loading screen form and designer files
 - `Grimmory/Services/ApiService.cs` - HTTP integration layer
 - `Grimmory/Services/ApiClientAdapter.cs` - API adapter implementation
 - `Grimmory/Abstractions/*.cs` - interfaces for service/settings abstractions
 - `Grimmory/Settings/AppSettings.cs` + `Grimmory/Settings/DeviceCrypto.cs` - local settings and credential encryption
 - `Grimmory/Settings/FileSettingsStore.cs` - settings persistence implementation
+- `Grimmory/Settings/ScanHistory.cs` - scan history file
 - `Grimmory/Models/*.cs` - request/response/result models and helpers
 - `Grimmory/ILMerge/merge_all.bat` - post-build merge script (invokes ILMerge)
 - `Grimmory/ILMerge/ILMerge.exe` - bundled ILMerge tool used by the script
@@ -81,7 +91,7 @@ Post-build behavior:
 
 ## Runtime Setup
 
-In the app **Settings** tab, configure:
+In the app **Setup** tab, configure:
 
 - `Server` (host or `host:port`, without `http://`)
 - `User`
@@ -107,6 +117,10 @@ Notes:
 - Legacy plain-text password entries are still readable.
 - If encrypted credentials cannot be decrypted on the current device, auto-connect is disabled and the app asks for password re-entry.
 
+## Scan History
+
+The last 100 scans are stored in `history.txt` next to the executable, newest first. Each line has tab-separated fields: time, result (`0` found, `1` added, `2` not found), book ID, ISBN, title, authors. The history stays on the device; **Clear** on the History tab empties it.
+
 ## API Contract
 
 `ApiService` uses these endpoints:
@@ -114,9 +128,11 @@ Notes:
 - `POST /api/v1/auth/login`
 - `GET /api/v1/books/page?query={isbn}&size=20`
 - `GET /api/v1/books/facets/tag?page={page}&size=100`
-- `GET /api/v1/books/{id}`
+- `GET /api/v1/books/{id}?withDescription=true`
 - `POST /api/v1/books/physical`
 - `POST /api/v1/books/status`
+- `PUT /api/v1/books/personal-rating`
+- `POST /api/v1/books/reset-personal-rating`
 - `POST /api/v1/books/metadata/isbn-lookup`
 - `PUT /api/v1/books/{id}/metadata?mergeCategories=false&replaceMode=REPLACE_WHEN_PROVIDED`
 - `GET /api/v1/media/book/{id}/cover`
@@ -131,9 +147,9 @@ Auth model:
 ## Typical Workflow
 
 1. Save settings and connect.
-2. Go to **Main** tab.
+2. Go to **Book** tab.
 3. Scan ISBN (or type one) and press and release the scanner button to search. A press that reads no barcode keeps the current book.
-4. If a book exists, edit read status and tags as needed.
+4. If a book exists, edit read status, rating, and tags as needed.
 5. If a book is missing, confirm add flow (title, authors and other data are looked up by ISBN; if nothing is found, the book is added with just the ISBN). The default answer is **No**, because the scanner sends Enter after every code.
 6. Cover loads asynchronously when available.
 

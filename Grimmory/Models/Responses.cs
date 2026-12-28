@@ -20,6 +20,15 @@ namespace Grimmory.Models
     }
 
     /// <summary>
+    /// Error response model
+    /// </summary>
+    public class ErrorResponse
+    {
+        [JsonProperty("message")]
+        public string Message { get; set; }
+    }
+
+    /// <summary>
     /// Create physical book response model
     /// </summary>
     public class CreatePhysicalBookResponse
@@ -41,6 +50,46 @@ namespace Grimmory.Models
 
         [JsonProperty("readStatus")]
         public string ReadStatus { get; set; }
+
+        /// <summary>1 to 10, shown as half stars (9 is 4.5 stars); null if not rated</summary>
+        [JsonProperty("personalRating")]
+        public int? PersonalRating { get; set; }
+
+        [JsonProperty("libraryName")]
+        public string LibraryName { get; set; }
+
+        [JsonProperty("shelves")]
+        public List<ShelfResponse> Shelves { get; set; }
+
+        [JsonProperty("addedOn")]
+        public string AddedOn { get; set; }
+
+        [JsonProperty("dateFinished")]
+        public string DateFinished { get; set; }
+
+        [JsonProperty("isPhysical")]
+        public bool? IsPhysical { get; set; }
+
+        [JsonProperty("primaryFile")]
+        public BookFileResponse PrimaryFile { get; set; }
+    }
+
+    /// <summary>
+    /// Shelf the book is on
+    /// </summary>
+    public class ShelfResponse
+    {
+        [JsonProperty("name")]
+        public string Name { get; set; }
+    }
+
+    /// <summary>
+    /// Main file of an electronic book
+    /// </summary>
+    public class BookFileResponse
+    {
+        [JsonProperty("bookType")]
+        public string BookType { get; set; }
     }
 
     /// <summary>
@@ -90,6 +139,33 @@ namespace Grimmory.Models
         [JsonProperty("title")]
         public string Title { get; set; }
 
+        [JsonProperty("subtitle")]
+        public string Subtitle { get; set; }
+
+        [JsonProperty("publisher")]
+        public string Publisher { get; set; }
+
+        [JsonProperty("publishedDate")]
+        public string PublishedDate { get; set; }
+
+        [JsonProperty("description")]
+        public string Description { get; set; }
+
+        [JsonProperty("seriesName")]
+        public string SeriesName { get; set; }
+
+        [JsonProperty("seriesNumber")]
+        public double? SeriesNumber { get; set; }
+
+        [JsonProperty("pageCount")]
+        public int? PageCount { get; set; }
+
+        [JsonProperty("language")]
+        public string Language { get; set; }
+
+        [JsonProperty("categories")]
+        public List<string> Categories { get; set; }
+
         [JsonProperty("isbn13")]
         public string Isbn13 { get; set; }
 
@@ -110,6 +186,9 @@ namespace Grimmory.Models
     {
         [JsonProperty("title")]
         public string Title { get; set; }
+
+        [JsonProperty("subtitle")]
+        public string Subtitle { get; set; }
 
         [JsonProperty("publisher")]
         public string Publisher { get; set; }

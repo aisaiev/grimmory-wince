@@ -52,9 +52,19 @@ namespace Grimmory.Services
             return ApiService.UpdateBookStatus(bookIds, status);
         }
 
+        public ApiResult UpdateBookRating(int bookId, int rating)
+        {
+            return ApiService.UpdateBookRating(bookId, rating);
+        }
+
         public IsbnLookupApiResult LookupIsbn(string isbn)
         {
             return ApiService.LookupIsbn(isbn);
+        }
+
+        public ApiResult UpdateBookSubtitle(int bookId, string subtitle)
+        {
+            return ApiService.UpdateBookSubtitle(bookId, subtitle);
         }
 
         public ApiResult UpdateBookTags(int bookId, List<string> tags)

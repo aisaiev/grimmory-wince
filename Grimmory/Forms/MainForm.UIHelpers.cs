@@ -1,13 +1,39 @@
 using System;
 using System.Drawing;
 using System.Windows.Forms;
+using Grimmory.Controls;
 
 namespace Grimmory.Forms
 {
     // UI Helper Methods
     partial class MainForm
     {
+        private enum StatusKind
+        {
+            Good,
+            Busy,
+            Bad
+        }
+
         private LoadingForm _loadingForm = null;
+
+        private void ShowStatus(string text, StatusKind kind)
+        {
+            Color color = kind == StatusKind.Good ? Theme.GoodBackground
+                : kind == StatusKind.Busy ? Theme.BusyBackground
+                : Theme.BadBackground;
+
+            statusPanel.BackColor = color;
+            statusLabel.BackColor = color;
+            statusLabel.Text = text;
+        }
+
+        // Only on the Book tab: a control on a hidden tab must not take the focus
+        private void FocusIsbn()
+        {
+            if (tabControl.SelectedIndex == BookTabIndex)
+                isbnTextbox.Focus();
+        }
 
         private void ShowLoadingForm()
         {
@@ -32,23 +58,23 @@ namespace Grimmory.Forms
         {
             isbnTextbox.Enabled = false;
             readStatusCombobox.Enabled = false;
+            ratingCombobox.Enabled = false;
             Cursor.Current = Cursors.WaitCursor;
         }
 
         private void SetFormReady()
         {
             isbnTextbox.Enabled = true;
-            readStatusCombobox.Enabled = true;
+            readStatusCombobox.Enabled = !_isUpdatingStatus;
+            ratingCombobox.Enabled = !_isUpdatingRating;
             Cursor.Current = Cursors.Default;
         }
 
         private void tabControl_SelectedIndexChanged(object sender, EventArgs e)
         {
-            if (tabControl.SelectedIndex == 0)
-            {
-                isbnTextbox.Focus();
-            }
-            else if (tabControl.SelectedIndex == 2)
+            FocusIsbn();
+
+            if (tabControl.SelectedIndex == SettingsTabIndex)
             {
                 LoadSettings();
             }
@@ -56,7 +82,24 @@ namespace Grimmory.Forms
 
         private void MainForm_Activated(object sender, EventArgs e)
         {
-            isbnTextbox.Focus();
+            FocusIsbn();
+        }
+
+        private void MainForm_KeyDown(object sender, KeyEventArgs e)
+        {
+            // A scan pastes into the focused control, so first go to the ISBN box from wherever the
+            // focus is. The code arrives later than the key, with a short delay.
+            if ((int)e.KeyCode == ScannerKeyCode && isbnTextbox.Enabled && !isbnTextbox.Focused)
+            {
+                tabControl.SelectedIndex = BookTabIndex;
+                isbnTextbox.Focus();
+                BeginScan();
+            }
+        }
+
+        private void infoPage_Resize(object sender, EventArgs e)
+        {
+            LayoutInfoPage();
         }
 
         private void MainForm_Closed(object sender, EventArgs e)

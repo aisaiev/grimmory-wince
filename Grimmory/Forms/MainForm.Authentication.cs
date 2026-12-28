@@ -56,7 +56,7 @@ namespace Grimmory.Forms
             LoginParameters loginParams = LoginParameters.FromAppSettings(settings);
             _isConnecting = true;
             connectButton.Enabled = false;
-            statusBar.Text = "Connecting...";
+            ShowStatus("Connecting...", StatusKind.Busy);
             Cursor.Current = Cursors.WaitCursor;
             ThreadPool.QueueUserWorkItem(new WaitCallback(PerformLogin), loginParams);
         }
@@ -91,18 +91,18 @@ namespace Grimmory.Forms
             if (error != null)
             {
                 // Handle any unhandled exceptions from the background thread
-                statusBar.Text = "Connection failed";
+                ShowStatus("Connection failed", StatusKind.Bad);
                 MessageBox.Show("Error: " + error.Message, "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Hand, MessageBoxDefaultButton.Button1);
             }
             else if (result != null)
             {
                 if (result.IsSuccess)
                 {
-                    statusBar.Text = "Connected to Grimmory";
+                    ShowStatus("Connected to Grimmory", StatusKind.Good);
                 }
                 else
                 {
-                    statusBar.Text = "Failed to login";
+                    ShowStatus("Failed to login", StatusKind.Bad);
                     MessageBox.Show("Login failed: " + result.ErrorMessage, "Login Error", MessageBoxButtons.OK, MessageBoxIcon.Hand, MessageBoxDefaultButton.Button1);
                 }
             }
@@ -132,7 +132,7 @@ namespace Grimmory.Forms
             // Update UI and start async operation
             _isConnecting = true;
             connectButton.Enabled = false;
-            statusBar.Text = "Connecting...";
+            ShowStatus("Connecting...", StatusKind.Busy);
             Cursor.Current = Cursors.WaitCursor;
 
             // Start the background operation using ThreadPool

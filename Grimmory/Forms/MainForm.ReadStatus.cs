@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Windows.Forms;
 using System.Threading;
+using Grimmory.Controls;
 using Grimmory.Models;
 
 namespace Grimmory.Forms
@@ -35,10 +37,32 @@ namespace Grimmory.Forms
             int index = readStatusCombobox.Items.IndexOf(display);
             if (index >= 0)
                 readStatusCombobox.SelectedIndex = index;
+            ShowStatusColor();
+        }
+
+        private void ShowStatusColor()
+        {
+            string display = readStatusCombobox.SelectedItem as string;
+            Color color = Theme.Line;
+
+            switch (ReadStatusHelper.FromDisplay(display))
+            {
+                case ReadStatus.READ: color = Color.FromArgb(46, 139, 61); break;
+                case ReadStatus.READING:
+                case ReadStatus.RE_READING: color = Color.FromArgb(40, 100, 200); break;
+                case ReadStatus.PAUSED:
+                case ReadStatus.PARTIALLY_READ: color = Color.FromArgb(230, 160, 30); break;
+                case ReadStatus.ABANDONED:
+                case ReadStatus.WONT_READ: color = Color.FromArgb(190, 50, 50); break;
+            }
+
+            statusColorPanel.BackColor = color;
         }
 
         private void readStatusCombobox_SelectedIndexChanged(object sender, EventArgs e)
         {
+            ShowStatusColor();
+
             // Ignore events during form initialization
             if (_isInitializing)
                 return;
@@ -111,9 +135,10 @@ namespace Grimmory.Forms
             else if (result != null && bookId == _currentBookId)
             {
                 _savedStatusDisplay = display;
+                ShowStatus("Read status saved", StatusKind.Good);
             }
 
-            isbnTextbox.Focus();
+            FocusIsbn();
         }
     }
 }

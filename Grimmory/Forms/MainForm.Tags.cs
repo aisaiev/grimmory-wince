@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Threading;
+using Grimmory.Controls;
 using Grimmory.Models;
 
 namespace Grimmory.Forms
@@ -10,6 +11,9 @@ namespace Grimmory.Forms
     // Tag Management Logic
     partial class MainForm
     {
+        private const int TagRowHeight = 22;
+        private const int TagScrollBarWidth = 20;
+
         private bool _isUpdatingTags = false;
         private List<CheckBox> _tagCheckboxes = new List<CheckBox>();
         private List<string> _allTags = new List<string>();
@@ -22,13 +26,15 @@ namespace Grimmory.Forms
             // Clear existing checkboxes
             foreach (CheckBox cb in _tagCheckboxes)
             {
-                infoPage.Controls.Remove(cb);
+                tagsPanel.Controls.Remove(cb);
                 cb.CheckStateChanged -= tagCheckbox_CheckStateChanged;
                 cb.Dispose();
             }
             _tagCheckboxes.Clear();
+            tagsPanel.AutoScrollPosition = new Point(0, 0);
 
-            if (allTags == null || allTags.Count == 0)
+            noTagsLabel.Visible = allTags == null || allTags.Count == 0;
+            if (noTagsLabel.Visible)
                 return;
 
             // Get book's current tags
@@ -38,26 +44,47 @@ namespace Grimmory.Forms
                 bookTags = foundBook.Metadata.Tags;
             }
 
-            // Create checkboxes for each tag
-            int yPosition = 25;
+            // The book's own tags come first
+            List<string> ordered = new List<string>();
             foreach (string tag in allTags)
+            {
+                if (bookTags.Contains(tag))
+                    ordered.Add(tag);
+            }
+            foreach (string tag in allTags)
+            {
+                if (!bookTags.Contains(tag))
+                    ordered.Add(tag);
+            }
+
+            // Leave room for the vertical scroll bar, or a horizontal one appears too
+            int width = tagsPanel.ClientSize.Width - TagScrollBarWidth;
+            int yPosition = 0;
+
+            tagsPanel.SuspendLayout();
+            foreach (string tag in ordered)
             {
                 CheckBox cb = new CheckBox();
                 cb.Text = tag;
-                cb.Location = new Point(3, yPosition);
-                cb.Size = new Size(220, 20);
+                cb.Location = new Point(0, yPosition);
+                cb.Size = new Size(width, TagRowHeight);
                 cb.Checked = bookTags.Contains(tag);
+                cb.BackColor = cb.Checked ? Theme.Highlight : Theme.Background;
                 cb.CheckStateChanged += new EventHandler(tagCheckbox_CheckStateChanged);
-                
+
                 _tagCheckboxes.Add(cb);
-                infoPage.Controls.Add(cb);
-                
-                yPosition += 25;
+                tagsPanel.Controls.Add(cb);
+
+                yPosition += TagRowHeight;
             }
+            tagsPanel.ResumeLayout(false);
         }
 
         private void tagCheckbox_CheckStateChanged(object sender, EventArgs e)
         {
+            CheckBox changed = (CheckBox)sender;
+            changed.BackColor = changed.Checked ? Theme.Highlight : Theme.Background;
+
             // Ignore if no book is currently loaded
             if (_currentBookId <= 0)
                 return;
@@ -143,6 +170,10 @@ namespace Grimmory.Forms
             else if (result != null && !result.IsSuccess)
             {
                 MessageBox.Show("Failed to update tags: " + result.ErrorMessage, "Error", MessageBoxButtons.OK, MessageBoxIcon.Hand, MessageBoxDefaultButton.Button1);
+            }
+            else if (result != null)
+            {
+                ShowStatus("Tags saved", StatusKind.Good);
             }
 
             // Flush any changes that happened while an update was in flight.

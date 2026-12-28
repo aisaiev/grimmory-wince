@@ -28,24 +28,42 @@ namespace Grimmory.Forms
                 // Ignore errors
             }
 
-            SafeUiInvoke(delegate { OnBookCoverLoaded(coverImage); });
+            SafeUiInvoke(delegate { OnBookCoverLoaded(bookId, coverImage); });
         }
 
-        private void OnBookCoverLoaded(Image coverImage)
+        private void OnBookCoverLoaded(int bookId, Image coverImage)
+        {
+            // Another book may have been opened meanwhile
+            if (bookId != _currentBookId)
+            {
+                if (coverImage != null)
+                    coverImage.Dispose();
+                return;
+            }
+
+            ShowCover(coverImage, "No cover");
+        }
+
+        /// <summary>
+        /// Show a cover in its own proportions, or a text if there is none
+        /// </summary>
+        private void ShowCover(Image coverImage, string placeholder)
         {
             Image previousImage = pictureBox.Image;
+            Size size = new Size(CoverWidth, CoverHeight);
 
-            if (coverImage != null)
+            if (coverImage != null && coverImage.Width > 0 && coverImage.Height > 0)
             {
-                pictureBox.Image = coverImage;
-                pictureLabel.Visible = false;
+                if (coverImage.Width * CoverHeight > coverImage.Height * CoverWidth)
+                    size.Height = Math.Max(1, coverImage.Height * CoverWidth / coverImage.Width);
+                else
+                    size.Width = Math.Max(1, coverImage.Width * CoverHeight / coverImage.Height);
             }
-            else
-            {
-                pictureBox.Image = null;
-                pictureLabel.Text = "No cover";
-                pictureLabel.Visible = true;
-            }
+
+            pictureBox.Image = coverImage;
+            pictureBox.Size = size;
+            pictureLabel.Text = placeholder;
+            pictureLabel.Visible = coverImage == null;
 
             if (previousImage != null && !object.ReferenceEquals(previousImage, coverImage))
             {

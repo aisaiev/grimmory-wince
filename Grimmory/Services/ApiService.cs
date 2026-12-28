@@ -12,6 +12,9 @@ namespace Grimmory.Services
     static class ApiService
     {
         private const int RequestTimeoutMs = 10000;
+
+        // The server asks several metadata sites in turn, and downloads the cover of a new book
+        private const int SlowRequestTimeoutMs = 60000;
         private const int SearchPageSize = 20;
         private const int TagPageSize = 100; // server maximum
         private const int MaxTagPages = 10;
@@ -139,11 +142,16 @@ namespace Grimmory.Services
         /// </summary>
         private static HttpWebResponse SendAuthorized(string path, string method, object payload)
         {
+            return SendAuthorized(path, method, payload, RequestTimeoutMs);
+        }
+
+        private static HttpWebResponse SendAuthorized(string path, string method, object payload, int timeoutMs)
+        {
             string token = AccessToken;
 
             try
             {
-                return SendWithToken(path, method, payload, token);
+                return SendWithToken(path, method, payload, token, timeoutMs);
             }
             catch (WebException ex)
             {
@@ -155,12 +163,13 @@ namespace Grimmory.Services
             }
 
             RenewSession(token);
-            return SendWithToken(path, method, payload, AccessToken);
+            return SendWithToken(path, method, payload, AccessToken, timeoutMs);
         }
 
-        private static HttpWebResponse SendWithToken(string path, string method, object payload, string token)
+        private static HttpWebResponse SendWithToken(string path, string method, object payload, string token, int timeoutMs)
         {
             HttpWebRequest request = CreateRequest(path, method);
+            request.Timeout = timeoutMs;
             request.Headers.Add("Authorization", "Bearer " + token);
 
             if (payload != null)
@@ -371,7 +380,7 @@ namespace Grimmory.Services
                     bookReq.ThumbnailUrl = metadata.ThumbnailUrl;
                 }
 
-                using (HttpWebResponse response = SendAuthorized("/api/v1/books/physical", "POST", bookReq))
+                using (HttpWebResponse response = SendAuthorized("/api/v1/books/physical", "POST", bookReq, SlowRequestTimeoutMs))
                 {
                     CreatePhysicalBookResponse createResponse = ReadJsonResponse<CreatePhysicalBookResponse>(response);
                     if (createResponse != null && createResponse.Id > 0)
@@ -392,6 +401,9 @@ namespace Grimmory.Services
             }
         }
 
+        /// <summary>
+        /// Get a book with its description. Succeeds with a null book if it no longer exists.
+        /// </summary>
         public static BookApiResult GetBookById(int bookId)
         {
             if (string.IsNullOrEmpty(AccessToken))
@@ -401,7 +413,7 @@ namespace Grimmory.Services
 
             try
             {
-                using (HttpWebResponse response = SendAuthorized(string.Format("/api/v1/books/{0}", bookId), "GET", null))
+                using (HttpWebResponse response = SendAuthorized(string.Format("/api/v1/books/{0}?withDescription=true", bookId), "GET", null))
                 {
                     BookResponse book = ReadJsonResponse<BookResponse>(response);
                     return new BookApiResult(true, null, book);
@@ -409,6 +421,13 @@ namespace Grimmory.Services
             }
             catch (WebException ex)
             {
+                HttpWebResponse response = ex.Response as HttpWebResponse;
+                if (response != null && response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    response.Close();
+                    return new BookApiResult(true, null, null);
+                }
+
                 return new BookApiResult(false, ReadWebExceptionMessage(ex), null);
             }
             catch (Exception ex)
@@ -447,6 +466,41 @@ namespace Grimmory.Services
             }
         }
 
+        /// <summary>
+        /// Set the personal rating in half stars (1 to 10), or remove it with 0
+        /// </summary>
+        public static ApiResult UpdateBookRating(int bookId, int rating)
+        {
+            if (string.IsNullOrEmpty(AccessToken))
+            {
+                return new ApiResult(false, "Not authenticated");
+            }
+
+            try
+            {
+                List<int> ids = new List<int>();
+                ids.Add(bookId);
+
+                using (HttpWebResponse response = rating > 0
+                    ? SendAuthorized("/api/v1/books/personal-rating", "PUT", new UpdateRatingRequest { Ids = ids, Rating = rating })
+                    : SendAuthorized("/api/v1/books/reset-personal-rating", "POST", ids))
+                {
+                    return new ApiResult(true, null);
+                }
+            }
+            catch (WebException ex)
+            {
+                return new ApiResult(false, ReadWebExceptionMessage(ex));
+            }
+            catch (Exception ex)
+            {
+                return new ApiResult(false, SanitizeErrorMessage(ex.Message));
+            }
+        }
+
+        /// <summary>
+        /// Look up book data by ISBN. Succeeds with null metadata if no source knows the book.
+        /// </summary>
         public static IsbnLookupApiResult LookupIsbn(string isbn)
         {
             if (string.IsNullOrEmpty(AccessToken))
@@ -457,7 +511,7 @@ namespace Grimmory.Services
             try
             {
                 IsbnLookupRequest lookupReq = new IsbnLookupRequest { Isbn = isbn };
-                using (HttpWebResponse response = SendAuthorized("/api/v1/books/metadata/isbn-lookup", "POST", lookupReq))
+                using (HttpWebResponse response = SendAuthorized("/api/v1/books/metadata/isbn-lookup", "POST", lookupReq, SlowRequestTimeoutMs))
                 {
                     IsbnLookupResponse metadata = ReadJsonResponse<IsbnLookupResponse>(response);
                     return new IsbnLookupApiResult(true, null, metadata);
@@ -465,6 +519,13 @@ namespace Grimmory.Services
             }
             catch (WebException ex)
             {
+                HttpWebResponse response = ex.Response as HttpWebResponse;
+                if (response != null && response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    response.Close();
+                    return new IsbnLookupApiResult(true, null, null);
+                }
+
                 return new IsbnLookupApiResult(false, ReadWebExceptionMessage(ex), null);
             }
             catch (Exception ex)
@@ -491,6 +552,40 @@ namespace Grimmory.Services
                 };
 
                 using (HttpWebResponse response = SendAuthorized(path, "PUT", tagsReq))
+                {
+                    return new ApiResult(true, null);
+                }
+            }
+            catch (WebException ex)
+            {
+                return new ApiResult(false, ReadWebExceptionMessage(ex));
+            }
+            catch (Exception ex)
+            {
+                return new ApiResult(false, SanitizeErrorMessage(ex.Message));
+            }
+        }
+
+        /// <summary>
+        /// Set the subtitle, which cannot be given when a physical book is created
+        /// </summary>
+        public static ApiResult UpdateBookSubtitle(int bookId, string subtitle)
+        {
+            if (string.IsNullOrEmpty(AccessToken))
+            {
+                return new ApiResult(false, "Not authenticated");
+            }
+
+            try
+            {
+                string path = string.Format("/api/v1/books/{0}/metadata?mergeCategories=false&replaceMode=REPLACE_WHEN_PROVIDED", bookId);
+                UpdateBookSubtitleRequest request = new UpdateBookSubtitleRequest
+                {
+                    Metadata = new BookSubtitleUpdate { Subtitle = subtitle },
+                    ClearFlags = new ClearFlags()
+                };
+
+                using (HttpWebResponse response = SendAuthorized(path, "PUT", request))
                 {
                     return new ApiResult(true, null);
                 }
@@ -539,6 +634,12 @@ namespace Grimmory.Services
 
         private static string ReadWebExceptionMessage(WebException ex)
         {
+            // Devices often lack the texts of system errors, so give our own
+            if (ex.Status == WebExceptionStatus.Timeout)
+                return "The server did not answer in time.";
+            if (ex.Response == null)
+                return "Network request failed. Check server address and connection.";
+
             try
             {
                 if (ex.Response != null)
@@ -552,7 +653,7 @@ namespace Grimmory.Services
                                 string body = reader.ReadToEnd();
                                 if (!string.IsNullOrEmpty(body))
                                 {
-                                    return SanitizeErrorMessage(body);
+                                    return SanitizeErrorMessage(ReadServerMessage(body));
                                 }
                             }
                         }
@@ -564,6 +665,23 @@ namespace Grimmory.Services
             }
 
             return SanitizeErrorMessage(ex.Message);
+        }
+
+        // The server describes errors as {"message": "...", ...}
+        private static string ReadServerMessage(string body)
+        {
+            try
+            {
+                ErrorResponse error = JsonConvert.DeserializeObject<ErrorResponse>(body);
+                if (error != null && !string.IsNullOrEmpty(error.Message))
+                    return error.Message;
+            }
+            catch (Exception)
+            {
+                // Not JSON, e.g. a page of a proxy: show it as it is
+            }
+
+            return body;
         }
 
         private static string SanitizeErrorMessage(string message)

@@ -15,7 +15,9 @@ namespace Grimmory.Abstractions
         CreateBookApiResult CreatePhysicalBook(int libraryId, string isbn, IsbnLookupResponse metadata);
         BookApiResult GetBookById(int bookId);
         ApiResult UpdateBookStatus(List<int> bookIds, string status);
+        ApiResult UpdateBookRating(int bookId, int rating);
         IsbnLookupApiResult LookupIsbn(string isbn);
+        ApiResult UpdateBookSubtitle(int bookId, string subtitle);
         ApiResult UpdateBookTags(int bookId, List<string> tags);
     }
 }
