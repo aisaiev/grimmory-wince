@@ -11,6 +11,9 @@ namespace Grimmory.Forms
     {
         private bool _isUpdatingStatus = false;
 
+        // Status the server has for the current book, as shown in the combobox
+        private string _savedStatusDisplay = null;
+
         private void PopulateReadStatusCombo()
         {
             string[] readStatuses = ReadStatusHelper.GetDisplayStrings();
@@ -20,6 +23,18 @@ namespace Grimmory.Forms
             }
             if (readStatusCombobox.Items.Count > 0)
                 readStatusCombobox.SelectedIndex = 0;
+        }
+
+        private void ShowReadStatus(string serverValue)
+        {
+            string display = ReadStatusHelper.ToDisplay(ReadStatusHelper.FromServerValue(serverValue));
+
+            // Set before changing the selection, so the change event is not taken for a user edit
+            _savedStatusDisplay = display;
+
+            int index = readStatusCombobox.Items.IndexOf(display);
+            if (index >= 0)
+                readStatusCombobox.SelectedIndex = index;
         }
 
         private void readStatusCombobox_SelectedIndexChanged(object sender, EventArgs e)
@@ -39,6 +54,11 @@ namespace Grimmory.Forms
             if (readStatusCombobox.SelectedIndex >= 0)
             {
                 string selectedDisplay = readStatusCombobox.SelectedItem.ToString();
+
+                // Ignore if this is what the server already has (e.g. a book was just loaded)
+                if (selectedDisplay == _savedStatusDisplay)
+                    return;
+
                 ReadStatus selectedStatus = ReadStatusHelper.FromDisplay(selectedDisplay);
                 string serverStatus = ReadStatusHelper.ToServerValue(selectedStatus);
 
@@ -47,7 +67,7 @@ namespace Grimmory.Forms
                 readStatusCombobox.Enabled = false;
 
                 // Create parameters object
-                object[] parameters = new object[] { _currentBookId, serverStatus };
+                object[] parameters = new object[] { _currentBookId, serverStatus, selectedDisplay };
                 ThreadPool.QueueUserWorkItem(new WaitCallback(PerformStatusUpdate), parameters);
             }
         }
@@ -57,6 +77,7 @@ namespace Grimmory.Forms
             object[] parameters = (object[])state;
             int bookId = (int)parameters[0];
             string status = (string)parameters[1];
+            string display = (string)parameters[2];
             ApiResult result = null;
             Exception error = null;
 
@@ -71,10 +92,10 @@ namespace Grimmory.Forms
                 error = ex;
             }
 
-            SafeUiInvoke(delegate { OnStatusUpdateCompleted(result, error); });
+            SafeUiInvoke(delegate { OnStatusUpdateCompleted(bookId, display, result, error); });
         }
 
-        private void OnStatusUpdateCompleted(ApiResult result, Exception error)
+        private void OnStatusUpdateCompleted(int bookId, string display, ApiResult result, Exception error)
         {
             _isUpdatingStatus = false;
             readStatusCombobox.Enabled = true;
@@ -86,6 +107,10 @@ namespace Grimmory.Forms
             else if (result != null && !result.IsSuccess)
             {
                 MessageBox.Show("Failed to update status: " + result.ErrorMessage, "Error", MessageBoxButtons.OK, MessageBoxIcon.Hand, MessageBoxDefaultButton.Button1);
+            }
+            else if (result != null && bookId == _currentBookId)
+            {
+                _savedStatusDisplay = display;
             }
 
             isbnTextbox.Focus();

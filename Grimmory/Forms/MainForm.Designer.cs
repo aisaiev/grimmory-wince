@@ -46,7 +46,6 @@
             this.settingsPage = new System.Windows.Forms.TabPage();
             this.connectButton = new System.Windows.Forms.Button();
             this.autoConnectCheckbox = new System.Windows.Forms.CheckBox();
-            this.isbnLookupCheckbox = new System.Windows.Forms.CheckBox();
             this.saveButton = new System.Windows.Forms.Button();
             this.settingsPasswordTextbox = new System.Windows.Forms.TextBox();
             this.settingsPasswordLabel = new System.Windows.Forms.Label();
@@ -143,6 +142,8 @@
             this.isbnTextbox.Size = new System.Drawing.Size(147, 23);
             this.isbnTextbox.TabIndex = 10;
             this.isbnTextbox.GotFocus += new System.EventHandler(this.isbnTextbox_GotFocus);
+            this.isbnTextbox.KeyDown += new System.Windows.Forms.KeyEventHandler(this.isbnTextbox_KeyDown);
+            this.isbnTextbox.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.isbnTextbox_KeyPress);
             this.isbnTextbox.KeyUp += new System.Windows.Forms.KeyEventHandler(this.isbnTextbox_KeyUp);
             // 
             // authorsTextbox
@@ -197,7 +198,6 @@
             // 
             this.settingsPage.Controls.Add(this.connectButton);
             this.settingsPage.Controls.Add(this.autoConnectCheckbox);
-            this.settingsPage.Controls.Add(this.isbnLookupCheckbox);
             this.settingsPage.Controls.Add(this.saveButton);
             this.settingsPage.Controls.Add(this.settingsPasswordTextbox);
             this.settingsPage.Controls.Add(this.settingsPasswordLabel);
@@ -228,14 +228,6 @@
             this.autoConnectCheckbox.Size = new System.Drawing.Size(109, 20);
             this.autoConnectCheckbox.TabIndex = 19;
             this.autoConnectCheckbox.Text = "Autoconnect";
-            // 
-            // isbnLookupCheckbox
-            // 
-            this.isbnLookupCheckbox.Location = new System.Drawing.Point(118, 150);
-            this.isbnLookupCheckbox.Name = "isbnLookupCheckbox";
-            this.isbnLookupCheckbox.Size = new System.Drawing.Size(107, 20);
-            this.isbnLookupCheckbox.TabIndex = 18;
-            this.isbnLookupCheckbox.Text = "ISBN Lookup";
             // 
             // saveButton
             // 
@@ -336,7 +328,6 @@
         private System.Windows.Forms.TextBox titleTextbox;
         private System.Windows.Forms.TabPage settingsPage;
         private System.Windows.Forms.CheckBox autoConnectCheckbox;
-        private System.Windows.Forms.CheckBox isbnLookupCheckbox;
         private System.Windows.Forms.Button saveButton;
         private System.Windows.Forms.TextBox settingsPasswordTextbox;
         private System.Windows.Forms.Label settingsPasswordLabel;

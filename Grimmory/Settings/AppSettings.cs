@@ -16,7 +16,6 @@ namespace Grimmory.Settings
         public string Server { get; set; }
         public string User { get; set; }
         public string Password { get; set; }
-        public bool IsbnLookup { get; set; }
         public bool AutoConnect { get; set; }
 
         public AppSettings()
@@ -24,7 +23,6 @@ namespace Grimmory.Settings
             Server = String.Empty;
             User = String.Empty;
             Password = String.Empty;
-            IsbnLookup = false;
             AutoConnect = false;
         }
 
@@ -45,7 +43,7 @@ namespace Grimmory.Settings
                     sw.WriteLine(User);
                     string encryptedPassword = DeviceCrypto.EncryptToBase64(Password, User);
                     sw.WriteLine(EncryptedPasswordPrefix + encryptedPassword);
-                    sw.WriteLine(IsbnLookup.ToString());
+                    sw.WriteLine(Boolean.TrueString); // was "ISBN Lookup"; kept so the line order stays the same
                     sw.WriteLine(AutoConnect.ToString());
                     return true;
                 }
@@ -77,11 +75,7 @@ namespace Grimmory.Settings
                     config.User = sr.ReadLine() ?? String.Empty;
                     string passwordLine = sr.ReadLine() ?? String.Empty;
                     config.Password = ParseStoredPassword(passwordLine, config.User, config);
-                    string isbnLine = sr.ReadLine();
-                    if (!String.IsNullOrEmpty(isbnLine))
-                    {
-                        config.IsbnLookup = isbnLine.Equals("true", StringComparison.OrdinalIgnoreCase) || isbnLine == "1";
-                    }
+                    sr.ReadLine(); // unused, was "ISBN Lookup"
                     string autoConnectLine = sr.ReadLine();
                     if (!String.IsNullOrEmpty(autoConnectLine))
                     {

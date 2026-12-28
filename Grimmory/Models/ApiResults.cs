@@ -19,16 +19,16 @@ namespace Grimmory.Models
     }
 
     /// <summary>
-    /// API result for book list queries
+    /// API result for tag list queries
     /// </summary>
-    public class BooksApiResult : ApiResult
+    public class TagsApiResult : ApiResult
     {
-        public List<BookResponse> Books { get; set; }
+        public List<string> Tags { get; set; }
 
-        public BooksApiResult(bool success, string message, List<BookResponse> books)
+        public TagsApiResult(bool success, string message, List<string> tags)
             : base(success, message)
         {
-            this.Books = books;
+            this.Tags = tags;
         }
     }
 

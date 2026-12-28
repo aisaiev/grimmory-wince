@@ -16,11 +16,12 @@ It targets barcode-scanner usage on legacy mobile devices.
 
 - Username/password login against Grimmory API (`/api/v1/...`)
 - Optional auto-connect on app startup
-- ISBN search triggered from scanner key `F2`
-- Book lookup using ISBN-13 or ISBN-10 (normalized by removing spaces/hyphens)
+- Automatic re-login when the session expires
+- ISBN search triggered by releasing the scanner button (key code 132)
+- Server-side book lookup by ISBN-13 or ISBN-10, matching either form (spaces/hyphens are ignored)
 - If found: displays title, authors, read status, tags, and cover image
 - If missing: optional create flow for physical book
-- Optional ISBN metadata lookup before creating missing books
+- ISBN metadata lookup before creating missing books
 - Read status updates pushed to server
 - Tag updates pushed to server with debounce (to avoid request spam)
 
@@ -48,6 +49,8 @@ It targets barcode-scanner usage on legacy mobile devices.
 - `Grimmory/ILMerge/ILMerge.exe` - bundled ILMerge tool used by the script
 
 ## Requirements
+
+- Grimmory server 3.6.0 or newer (API checked against the 3.7.0 source)
 
 To build and deploy as intended:
 
@@ -83,7 +86,6 @@ In the app **Settings** tab, configure:
 - `Server` (host or `host:port`, without `http://`)
 - `User`
 - `Password`
-- `ISBN Lookup` (optional)
 - `Autoconnect` (optional)
 
 Then press **Save**, and use **Connect**.
@@ -97,7 +99,7 @@ Line order:
 1. `server`
 2. `user`
 3. `password` (stored as `enc:<base64>` in current versions)
-4. `isbn lookup` (`true/false` or `1/0`)
+4. unused, always `True` (was `isbn lookup`; kept so that existing files stay readable)
 5. `autoconnect` (`true/false` or `1/0`)
 
 Notes:
@@ -110,27 +112,29 @@ Notes:
 `ApiService` uses these endpoints:
 
 - `POST /api/v1/auth/login`
-- `GET /api/v1/books`
+- `GET /api/v1/books/page?query={isbn}&size=20`
+- `GET /api/v1/books/facets/tag?page={page}&size=100`
 - `GET /api/v1/books/{id}`
 - `POST /api/v1/books/physical`
 - `POST /api/v1/books/status`
 - `POST /api/v1/books/metadata/isbn-lookup`
 - `PUT /api/v1/books/{id}/metadata?mergeCategories=false&replaceMode=REPLACE_WHEN_PROVIDED`
-- `GET /api/v1/media/book/{id}/cover?token={accessToken}`
+- `GET /api/v1/media/book/{id}/cover`
 
 Auth model:
 
 - Login returns bearer token
-- Most book endpoints use `Authorization: Bearer <token>`
-- Cover endpoint uses `token` query parameter
+- All other endpoints use `Authorization: Bearer <token>`
+- The token is valid for 2 hours. When the server answers 401, the client logs in again with the credentials used to connect and repeats the request once
+- If that login is rejected, the session is dropped and the user is asked to connect again
 
 ## Typical Workflow
 
 1. Save settings and connect.
 2. Go to **Main** tab.
-3. Scan ISBN (or type one) and trigger search with scanner `F2`.
+3. Scan ISBN (or type one) and press and release the scanner button to search. A press that reads no barcode keeps the current book.
 4. If a book exists, edit read status and tags as needed.
-5. If a book is missing, confirm add flow (with optional metadata lookup).
+5. If a book is missing, confirm add flow (title, authors and other data are looked up by ISBN; if nothing is found, the book is added with just the ISBN). The default answer is **No**, because the scanner sends Enter after every code.
 6. Cover loads asynchronously when available.
 
 ## Operational Notes

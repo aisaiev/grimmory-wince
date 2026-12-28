@@ -9,7 +9,8 @@ namespace Grimmory.Abstractions
         string AccessToken { get; }
         void SetServerAddress(string serverAddress);
         ApiResult Login(string username, string password);
-        BooksApiResult GetAllBooks();
+        BookApiResult FindBookByIsbn(string isbn);
+        TagsApiResult GetAllTags();
         Image GetBookCover(int bookId);
         CreateBookApiResult CreatePhysicalBook(int libraryId, string isbn, IsbnLookupResponse metadata);
         BookApiResult GetBookById(int bookId);

@@ -12,37 +12,46 @@ namespace Grimmory.Services
     static class ApiService
     {
         private const int RequestTimeoutMs = 10000;
+        private const int SearchPageSize = 20;
+        private const int TagPageSize = 100; // server maximum
+        private const int MaxTagPages = 10;
 
-        public static string AccessToken { get; set; }
+        private static readonly object SessionLock = new object();
+        private static string _serverAddress = String.Empty;
 
-        public static string ServerAddress { get; set; }
+        // Credentials of the current session, kept in memory to log in again when the token expires
+        private static string _username;
+        private static string _password;
+
+        public static string AccessToken { get; private set; }
+
+        public static string ServerAddress
+        {
+            get { return _serverAddress; }
+            set
+            {
+                lock (SessionLock)
+                {
+                    // Never send one server's token or password to another
+                    if (_serverAddress != value)
+                        ClearSession();
+
+                    _serverAddress = value;
+                }
+            }
+        }
 
         static ApiService()
         {
             AccessToken = String.Empty;
-            ServerAddress = String.Empty;
         }
 
         public static ApiResult Login(string username, string password)
         {
             try
             {
-                HttpWebRequest request = CreateRequest("/api/v1/auth/login", "POST", false, "application/json");
-
-                LoginRequest loginReq = new LoginRequest { Username = username, Password = password };
-                WriteJsonBody(request, loginReq);
-
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
-                {
-                    LoginResponse authData = ReadJsonResponse<LoginResponse>(response);
-                    if (authData != null && !string.IsNullOrEmpty(authData.AccessToken))
-                    {
-                        AccessToken = authData.AccessToken;
-                        return new ApiResult(true, null);
-                    }
-
-                    return new ApiResult(false, "Token is empty");
-                }
+                Authenticate(username, password);
+                return new ApiResult(true, null);
             }
             catch (WebException ex)
             {
@@ -54,30 +63,257 @@ namespace Grimmory.Services
             }
         }
 
-        public static BooksApiResult GetAllBooks()
+        private static void Authenticate(string username, string password)
+        {
+            lock (SessionLock)
+            {
+                HttpWebRequest request = CreateRequest("/api/v1/auth/login", "POST");
+                WriteJsonBody(request, new LoginRequest { Username = username, Password = password });
+
+                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                {
+                    LoginResponse authData = ReadJsonResponse<LoginResponse>(response);
+                    if (authData == null || string.IsNullOrEmpty(authData.AccessToken))
+                    {
+                        throw new InvalidOperationException("Token is empty");
+                    }
+
+                    AccessToken = authData.AccessToken;
+                    _username = username;
+                    _password = password;
+                }
+            }
+        }
+
+        private static void ClearSession()
+        {
+            AccessToken = String.Empty;
+            _username = null;
+            _password = null;
+        }
+
+        /// <summary>
+        /// Log in again after the server rejected a token. Does nothing if another
+        /// request has already replaced that token.
+        /// </summary>
+        private static void RenewSession(string rejectedToken)
+        {
+            lock (SessionLock)
+            {
+                if (!string.IsNullOrEmpty(AccessToken) && AccessToken != rejectedToken)
+                    return;
+
+                if (string.IsNullOrEmpty(_username))
+                    throw new InvalidOperationException("Session expired. Please connect again.");
+
+                try
+                {
+                    Authenticate(_username, _password);
+                }
+                catch (WebException ex)
+                {
+                    if (IsUnauthorized(ex))
+                    {
+                        // The password no longer works. Retrying on every scan would only
+                        // trigger the server's login rate limit.
+                        ex.Response.Close();
+                        ClearSession();
+                        throw new InvalidOperationException("Session expired and the saved login was rejected. Check the password and connect again.");
+                    }
+
+                    throw;
+                }
+            }
+        }
+
+        private static bool IsUnauthorized(WebException ex)
+        {
+            HttpWebResponse response = ex.Response as HttpWebResponse;
+            return response != null && response.StatusCode == HttpStatusCode.Unauthorized;
+        }
+
+        /// <summary>
+        /// Send an authenticated request. If the token has expired, log in again and
+        /// repeat the request once. A 401 means the server has not processed it, so
+        /// repeating is safe for updates too.
+        /// </summary>
+        private static HttpWebResponse SendAuthorized(string path, string method, object payload)
+        {
+            string token = AccessToken;
+
+            try
+            {
+                return SendWithToken(path, method, payload, token);
+            }
+            catch (WebException ex)
+            {
+                if (!IsUnauthorized(ex))
+                    throw;
+
+                // Release the connection: only a few are allowed per server
+                ex.Response.Close();
+            }
+
+            RenewSession(token);
+            return SendWithToken(path, method, payload, AccessToken);
+        }
+
+        private static HttpWebResponse SendWithToken(string path, string method, object payload, string token)
+        {
+            HttpWebRequest request = CreateRequest(path, method);
+            request.Headers.Add("Authorization", "Bearer " + token);
+
+            if (payload != null)
+            {
+                WriteJsonBody(request, payload);
+            }
+
+            return (HttpWebResponse)request.GetResponse();
+        }
+
+        /// <summary>
+        /// Find a book by ISBN using the server-side search.
+        /// Also matches books stored under the other form (ISBN-10 or ISBN-13).
+        /// Succeeds with a null book if nothing matches.
+        /// </summary>
+        public static BookApiResult FindBookByIsbn(string isbn)
         {
             if (string.IsNullOrEmpty(AccessToken))
             {
-                return new BooksApiResult(false, "Not authenticated", null);
+                return new BookApiResult(false, "Not authenticated", null);
             }
 
             try
             {
-                HttpWebRequest request = CreateRequest("/api/v1/books", "GET", true, null);
+                string normalized = IsbnHelper.Normalize(isbn);
+                string alternative = IsbnHelper.GetAlternative(normalized);
 
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                // Stored ISBNs may contain hyphens, which a plain search misses. The server passes
+                // "%" through to SQL LIKE, so "9%7%8..." finds them. Tried last, as a fallback.
+                string[] queries = new string[]
                 {
-                    List<BookResponse> books = ReadJsonResponse<List<BookResponse>>(response);
-                    return new BooksApiResult(true, null, books ?? new List<BookResponse>());
+                    normalized,
+                    alternative,
+                    AllowSeparators(normalized),
+                    AllowSeparators(alternative)
+                };
+
+                foreach (string query in queries)
+                {
+                    if (query.Length == 0)
+                        continue;
+
+                    BookResponse book = SearchExactIsbn(query, normalized, alternative);
+                    if (book != null)
+                    {
+                        return new BookApiResult(true, null, book);
+                    }
                 }
+
+                return new BookApiResult(true, null, null);
             }
             catch (WebException ex)
             {
-                return new BooksApiResult(false, ReadWebExceptionMessage(ex), null);
+                return new BookApiResult(false, ReadWebExceptionMessage(ex), null);
             }
             catch (Exception ex)
             {
-                return new BooksApiResult(false, SanitizeErrorMessage(ex.Message), null);
+                return new BookApiResult(false, SanitizeErrorMessage(ex.Message), null);
+            }
+        }
+
+        private static string AllowSeparators(string isbn)
+        {
+            StringBuilder pattern = new StringBuilder(isbn.Length * 2);
+            for (int i = 0; i < isbn.Length; i++)
+            {
+                if (i > 0)
+                    pattern.Append('%');
+                pattern.Append(isbn[i]);
+            }
+            return pattern.ToString();
+        }
+
+        private static BookResponse SearchExactIsbn(string query, string isbn, string alternative)
+        {
+            string path = string.Format("/api/v1/books/page?query={0}&size={1}", Uri.EscapeDataString(query), SearchPageSize);
+
+            using (HttpWebResponse response = SendAuthorized(path, "GET", null))
+            {
+                BookPageResponse page = ReadJsonResponse<BookPageResponse>(response);
+                if (page == null || page.Content == null)
+                {
+                    throw new InvalidOperationException("Invalid response from server");
+                }
+
+                // The server matches substrings in titles, tags etc. too, so check the ISBN itself
+                foreach (BookResponse book in page.Content)
+                {
+                    if (book.Metadata != null &&
+                        (IsSameIsbn(book.Metadata.Isbn13, isbn, alternative) || IsSameIsbn(book.Metadata.Isbn10, isbn, alternative)))
+                    {
+                        return book;
+                    }
+                }
+
+                return null;
+            }
+        }
+
+        private static bool IsSameIsbn(string stored, string isbn, string alternative)
+        {
+            string normalized = IsbnHelper.Normalize(stored);
+            return normalized.Length > 0 && (normalized == isbn || normalized == alternative);
+        }
+
+        /// <summary>
+        /// Get the names of all tags in use, without downloading the books (Grimmory 3.6.0 or newer)
+        /// </summary>
+        public static TagsApiResult GetAllTags()
+        {
+            if (string.IsNullOrEmpty(AccessToken))
+            {
+                return new TagsApiResult(false, "Not authenticated", null);
+            }
+
+            try
+            {
+                List<string> tags = new List<string>();
+
+                for (int page = 0; page < MaxTagPages; page++)
+                {
+                    string path = string.Format("/api/v1/books/facets/tag?page={0}&size={1}", page, TagPageSize);
+                    int received = 0;
+
+                    using (HttpWebResponse response = SendAuthorized(path, "GET", null))
+                    {
+                        FacetGroupsResponse facets = ReadJsonResponse<FacetGroupsResponse>(response);
+                        if (facets != null && facets.Facets != null && facets.Facets.Count > 0 && facets.Facets[0].Links != null)
+                        {
+                            foreach (FacetValue value in facets.Facets[0].Links)
+                            {
+                                received++;
+                                if (!string.IsNullOrEmpty(value.Value) && !tags.Contains(value.Value))
+                                {
+                                    tags.Add(value.Value);
+                                }
+                            }
+                        }
+                    }
+
+                    if (received < TagPageSize)
+                        break;
+                }
+
+                return new TagsApiResult(true, null, tags);
+            }
+            catch (WebException ex)
+            {
+                return new TagsApiResult(false, ReadWebExceptionMessage(ex), null);
+            }
+            catch (Exception ex)
+            {
+                return new TagsApiResult(false, SanitizeErrorMessage(ex.Message), null);
             }
         }
 
@@ -88,15 +324,11 @@ namespace Grimmory.Services
                 return null;
             }
 
-            string encodedToken = Uri.EscapeDataString(AccessToken);
-            string path = string.Format("/api/v1/media/book/{0}/cover?token={1}", bookId, encodedToken);
+            string path = string.Format("/api/v1/media/book/{0}/cover", bookId);
 
             try
             {
-                HttpWebRequest request = CreateRequest(path, "GET", false, null);
-                request.AllowAutoRedirect = false;
-
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (HttpWebResponse response = SendAuthorized(path, "GET", null))
                 {
                     using (Stream stream = response.GetResponseStream())
                     {
@@ -120,8 +352,6 @@ namespace Grimmory.Services
 
             try
             {
-                HttpWebRequest request = CreateRequest("/api/v1/books/physical", "POST", true, "application/json");
-
                 CreatePhysicalBookRequest bookReq = new CreatePhysicalBookRequest
                 {
                     LibraryId = libraryId,
@@ -141,9 +371,7 @@ namespace Grimmory.Services
                     bookReq.ThumbnailUrl = metadata.ThumbnailUrl;
                 }
 
-                WriteJsonBody(request, bookReq);
-
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (HttpWebResponse response = SendAuthorized("/api/v1/books/physical", "POST", bookReq))
                 {
                     CreatePhysicalBookResponse createResponse = ReadJsonResponse<CreatePhysicalBookResponse>(response);
                     if (createResponse != null && createResponse.Id > 0)
@@ -173,9 +401,7 @@ namespace Grimmory.Services
 
             try
             {
-                HttpWebRequest request = CreateRequest(string.Format("/api/v1/books/{0}", bookId), "GET", true, null);
-
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (HttpWebResponse response = SendAuthorized(string.Format("/api/v1/books/{0}", bookId), "GET", null))
                 {
                     BookResponse book = ReadJsonResponse<BookResponse>(response);
                     return new BookApiResult(true, null, book);
@@ -200,17 +426,13 @@ namespace Grimmory.Services
 
             try
             {
-                HttpWebRequest request = CreateRequest("/api/v1/books/status", "POST", true, "application/json");
-
                 UpdateBookStatusRequest statusReq = new UpdateBookStatusRequest
                 {
                     BookIds = bookIds,
                     Status = status
                 };
 
-                WriteJsonBody(request, statusReq);
-
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (HttpWebResponse response = SendAuthorized("/api/v1/books/status", "POST", statusReq))
                 {
                     return new ApiResult(true, null);
                 }
@@ -234,12 +456,8 @@ namespace Grimmory.Services
 
             try
             {
-                HttpWebRequest request = CreateRequest("/api/v1/books/metadata/isbn-lookup", "POST", true, "application/json");
-
                 IsbnLookupRequest lookupReq = new IsbnLookupRequest { Isbn = isbn };
-                WriteJsonBody(request, lookupReq);
-
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (HttpWebResponse response = SendAuthorized("/api/v1/books/metadata/isbn-lookup", "POST", lookupReq))
                 {
                     IsbnLookupResponse metadata = ReadJsonResponse<IsbnLookupResponse>(response);
                     return new IsbnLookupApiResult(true, null, metadata);
@@ -265,7 +483,6 @@ namespace Grimmory.Services
             try
             {
                 string path = string.Format("/api/v1/books/{0}/metadata?mergeCategories=false&replaceMode=REPLACE_WHEN_PROVIDED", bookId);
-                HttpWebRequest request = CreateRequest(path, "PUT", true, "application/json");
 
                 UpdateBookTagsRequest tagsReq = new UpdateBookTagsRequest
                 {
@@ -273,9 +490,7 @@ namespace Grimmory.Services
                     ClearFlags = new ClearFlags { Tags = tags.Count > 0 ? false : true }
                 };
 
-                WriteJsonBody(request, tagsReq);
-
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (HttpWebResponse response = SendAuthorized(path, "PUT", tagsReq))
                 {
                     return new ApiResult(true, null);
                 }
@@ -290,23 +505,12 @@ namespace Grimmory.Services
             }
         }
 
-        private static HttpWebRequest CreateRequest(string path, string method, bool requiresAuth, string contentType)
+        private static HttpWebRequest CreateRequest(string path, string method)
         {
             string url = string.Format("http://{0}{1}", ServerAddress, path);
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
             request.Method = method;
             request.Timeout = RequestTimeoutMs;
-
-            if (!string.IsNullOrEmpty(contentType))
-            {
-                request.ContentType = contentType;
-            }
-
-            if (requiresAuth)
-            {
-                request.Headers.Add("Authorization", "Bearer " + AccessToken);
-            }
-
             return request;
         }
 
@@ -314,6 +518,7 @@ namespace Grimmory.Services
         {
             string jsonPayload = JsonConvert.SerializeObject(payloadObject);
             byte[] data = Encoding.UTF8.GetBytes(jsonPayload);
+            request.ContentType = "application/json";
             request.ContentLength = data.Length;
 
             using (Stream stream = request.GetRequestStream())

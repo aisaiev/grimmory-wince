@@ -22,9 +22,14 @@ namespace Grimmory.Services
             return ApiService.Login(username, password);
         }
 
-        public BooksApiResult GetAllBooks()
+        public BookApiResult FindBookByIsbn(string isbn)
         {
-            return ApiService.GetAllBooks();
+            return ApiService.FindBookByIsbn(isbn);
+        }
+
+        public TagsApiResult GetAllTags()
+        {
+            return ApiService.GetAllTags();
         }
 
         public Image GetBookCover(int bookId)

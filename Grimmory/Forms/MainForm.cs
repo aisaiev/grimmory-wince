@@ -18,7 +18,8 @@ namespace Grimmory.Forms
     /// </summary>
     public partial class MainForm : Form
     {
-        private const int ScannerF2KeyCode = 132;
+        private const int ScannerKeyCode = 132; // F21
+        private const char PasteChar = (char)22; // Ctrl+V
         private const int DefaultLibraryId = 1;
         private const int AutoConnectDelayMs = 500;
         private const int TagUpdateDebounceMs = 400;

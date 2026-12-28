@@ -44,6 +44,42 @@ namespace Grimmory.Models
     }
 
     /// <summary>
+    /// Page of books returned by the search endpoint
+    /// </summary>
+    public class BookPageResponse
+    {
+        [JsonProperty("content")]
+        public List<BookResponse> Content { get; set; }
+    }
+
+    /// <summary>
+    /// Facet values response model (used to list tags)
+    /// </summary>
+    public class FacetGroupsResponse
+    {
+        [JsonProperty("facets")]
+        public List<FacetGroup> Facets { get; set; }
+    }
+
+    /// <summary>
+    /// Single facet with its values
+    /// </summary>
+    public class FacetGroup
+    {
+        [JsonProperty("links")]
+        public List<FacetValue> Links { get; set; }
+    }
+
+    /// <summary>
+    /// Single facet value
+    /// </summary>
+    public class FacetValue
+    {
+        [JsonProperty("value")]
+        public string Value { get; set; }
+    }
+
+    /// <summary>
     /// Book metadata model
     /// </summary>
     public class BookMetadata

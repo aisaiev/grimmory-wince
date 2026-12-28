@@ -111,6 +111,7 @@
     </Compile>
     <Compile Include="Models\ApiResults.cs" />
     <Compile Include="Models\Helpers.cs" />
+    <Compile Include="Models\IsbnHelper.cs" />
     <Compile Include="Models\ReadStatus.cs" />
     <Compile Include="Models\Requests.cs" />
     <Compile Include="Models\Responses.cs" />

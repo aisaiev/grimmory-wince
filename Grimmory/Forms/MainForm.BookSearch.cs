@@ -1,11 +1,8 @@
 using System;
-using System.Linq;
 using System.Collections.Generic;
-using System.Text;
 using System.Windows.Forms;
 using System.Threading;
 using Grimmory.Models;
-using Grimmory.Settings;
 
 namespace Grimmory.Forms
 {
@@ -16,40 +13,59 @@ namespace Grimmory.Forms
         private bool _isCreating = false;
         private int _currentBookId = -1;
 
-        private static string NormalizeIsbn(string isbnValue)
-        {
-            if (string.IsNullOrEmpty(isbnValue))
-                return string.Empty;
+        // The scanner presses key 132 when its button goes down, pastes the code with Ctrl+V,
+        // presses Enter, and releases 132 with the button. A missed scan is only 132 down and up.
+        private bool _scannerKeyDown = false;
+        private bool _codePasted = false;
 
-            StringBuilder normalized = new StringBuilder(isbnValue.Length);
-            for (int i = 0; i < isbnValue.Length; i++)
-            {
-                char c = isbnValue[i];
-                if (char.IsWhiteSpace(c) || c == '-')
-                    continue;
-
-                normalized.Append(c);
-            }
-
-            return normalized.ToString();
-        }
+        // ISBN of the last completed search
+        private string _lastSearchedIsbn = string.Empty;
 
         private void isbnTextbox_GotFocus(object sender, EventArgs e)
         {
             // Select all text when focused - this allows scanner to replace it
             // while keeping it visible for the user to see what was scanned
+            _scannerKeyDown = false;
             if (!string.IsNullOrEmpty(isbnTextbox.Text))
             {
                 isbnTextbox.SelectAll();
             }
         }
 
+        private void isbnTextbox_KeyDown(object sender, KeyEventArgs e)
+        {
+            if ((int)e.KeyCode == ScannerKeyCode && !_scannerKeyDown)
+            {
+                _scannerKeyDown = true;
+                _codePasted = false;
+
+                // A tap in the box removes the selection; without it the code would be pasted
+                // into the middle of the previous one
+                isbnTextbox.SelectAll();
+            }
+        }
+
+        private void isbnTextbox_KeyPress(object sender, KeyPressEventArgs e)
+        {
+            if (_scannerKeyDown && e.KeyChar == PasteChar)
+                _codePasted = true;
+        }
+
         private void isbnTextbox_KeyUp(object sender, KeyEventArgs e)
         {
-            // Scanner button sends F2 key (132) - trigger search when that is detected
-            if ((int)e.KeyCode == ScannerF2KeyCode)
+            // Releasing the scanner button triggers the search, also for a typed ISBN
+            if ((int)e.KeyCode == ScannerKeyCode)
             {
-                string isbn = NormalizeIsbn(isbnTextbox.Text);
+                // The button went down elsewhere, e.g. in a message box that the scanner's Enter closed
+                if (!_scannerKeyDown)
+                    return;
+
+                _scannerKeyDown = false;
+                string isbn = IsbnHelper.Normalize(isbnTextbox.Text);
+
+                // Nothing was scanned and nothing was typed: keep the current book
+                if (!_codePasted && isbn.Length > 0 && isbn == _lastSearchedIsbn)
+                    return;
 
                 if (string.IsNullOrEmpty(_apiClient.AccessToken))
                 {
@@ -84,28 +100,32 @@ namespace Grimmory.Forms
         private void SearchBookByIsbn(object state)
         {
             string isbn = (string)state;
-            BooksApiResult result = null;
-            BookResponse foundBook = null;
+            BookApiResult result = null;
             List<string> allTags = new List<string>();
             Exception error = null;
 
             try
             {
-                result = _apiClient.GetAllBooks();
+                result = _apiClient.FindBookByIsbn(isbn);
 
-                if (result != null && result.IsSuccess && result.Books != null)
+                if (result != null && result.IsSuccess)
                 {
-                    // Search for book by ISBN (either isbn13 or isbn10)
-                    foundBook = result.Books.FirstOrDefault(book =>
-                        book.Metadata != null &&
-                        (NormalizeIsbn(book.Metadata.Isbn13) == isbn || NormalizeIsbn(book.Metadata.Isbn10) == isbn)
-                    );
+                    TagsApiResult tagsResult = _apiClient.GetAllTags();
+                    if (tagsResult != null && tagsResult.IsSuccess && tagsResult.Tags != null)
+                    {
+                        allTags = tagsResult.Tags;
+                    }
 
-                    allTags = result.Books
-                        .Where(book => book.Metadata != null && book.Metadata.Tags != null)
-                        .SelectMany(book => book.Metadata.Tags)
-                        .Distinct()
-                        .ToList();
+                    // A tag update sends every checked tag, so the book's own tags must always
+                    // be listed, even if the tag list is unavailable or incomplete.
+                    if (result.Book != null && result.Book.Metadata.Tags != null)
+                    {
+                        foreach (string tag in result.Book.Metadata.Tags)
+                        {
+                            if (!allTags.Contains(tag))
+                                allTags.Add(tag);
+                        }
+                    }
                 }
             }
             catch (Exception ex)
@@ -113,16 +133,20 @@ namespace Grimmory.Forms
                 error = ex;
             }
 
-            SafeUiInvoke(delegate { OnBookSearchCompleted(result, foundBook, allTags, error); });
+            SafeUiInvoke(delegate { OnBookSearchCompleted(isbn, result, allTags, error); });
         }
 
-        private void OnBookSearchCompleted(BooksApiResult result, BookResponse foundBook, List<string> allTags, Exception error)
+        private void OnBookSearchCompleted(string isbn, BookApiResult result, List<string> allTags, Exception error)
         {
+            BookResponse foundBook = result != null ? result.Book : null;
+
             CloseLoadingForm();
 
             _isSearching = false;
             SetFormReady();
 
+            // After a failed search the same ISBN can be tried again with the scanner button
+            _lastSearchedIsbn = error == null && result != null && result.IsSuccess ? isbn : string.Empty;
 
             if (error != null)
             {
@@ -132,7 +156,7 @@ namespace Grimmory.Forms
             {
                 if (!result.IsSuccess)
                 {
-                    MessageBox.Show("Failed to get books: " + result.ErrorMessage, "Search Error", MessageBoxButtons.OK, MessageBoxIcon.Hand, MessageBoxDefaultButton.Button1);
+                    MessageBox.Show("Failed to find book: " + result.ErrorMessage, "Search Error", MessageBoxButtons.OK, MessageBoxIcon.Hand, MessageBoxDefaultButton.Button1);
                 }
                 else if (foundBook != null)
                 {
@@ -148,11 +172,7 @@ namespace Grimmory.Forms
                     authorsTextbox.Text = authorsStr;
 
                     // Set read status from book data
-                    ReadStatus status = ReadStatusHelper.FromServerValue(foundBook.ReadStatus);
-                    string displayStatus = ReadStatusHelper.ToDisplay(status);
-                    int statusIndex = readStatusCombobox.Items.IndexOf(displayStatus);
-                    if (statusIndex >= 0)
-                        readStatusCombobox.SelectedIndex = statusIndex;
+                    ShowReadStatus(foundBook.ReadStatus);
 
                     // Load book cover image
                     pictureLabel.Text = "Loading";
@@ -187,7 +207,13 @@ namespace Grimmory.Forms
                     _allTags = allTags;
                     PopulateTagCheckboxes(allTags, null);
 
-                    DialogResult bookNotFoundPromptResult = MessageBox.Show("Book not found. Do you want to add it?", "Not Found", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
+                    string prompt = IsbnHelper.IsValid(isbn)
+                        ? "Book not found. Do you want to add it?\n" + isbn
+                        : "Book not found, and this is not a valid ISBN. Add it anyway?\n" + isbn;
+
+                    // "No" is the default because the scanner presses Enter after every code:
+                    // scanning the next book while this is open must not add the previous one
+                    DialogResult bookNotFoundPromptResult = MessageBox.Show(prompt, "Not Found", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
                     if (bookNotFoundPromptResult == DialogResult.Yes)
                     {
                         _isCreating = true;
@@ -195,7 +221,7 @@ namespace Grimmory.Forms
 
                         ShowLoadingForm();
 
-                        CreatePhysicalBook(NormalizeIsbn(isbnTextbox.Text));
+                        CreatePhysicalBook(isbn);
                         return; // Don't refocus yet - let OnBookCreated handle it after book is created
                     }
                 }
@@ -221,21 +247,14 @@ namespace Grimmory.Forms
 
             try
             {
-                // Check if ISBN lookup is enabled in settings
-                AppSettings settings = _settingsStore.Load();
-                
-                if (settings.IsbnLookup)
+                // Get title, authors etc. first. If the lookup finds nothing or fails,
+                // the book is still created with just the ISBN.
+                IsbnLookupApiResult lookupResult = _apiClient.LookupIsbn(isbn);
+                if (lookupResult != null && lookupResult.IsSuccess)
                 {
-                    // Perform ISBN lookup first
-                    IsbnLookupApiResult lookupResult = _apiClient.LookupIsbn(isbn);
-                    
-                    if (lookupResult != null && lookupResult.IsSuccess)
-                    {
-                        metadata = lookupResult.Metadata;
-                    }
-                    // Continue even if lookup fails - will create book with just ISBN
+                    metadata = lookupResult.Metadata;
                 }
-                
+
                 // Create physical book with or without metadata
                 createResult = _apiClient.CreatePhysicalBook(DefaultLibraryId, isbn, metadata);
                 
@@ -288,11 +307,7 @@ namespace Grimmory.Forms
                         authorsTextbox.Text = authorsStr;
 
                         // Set read status from book data
-                        ReadStatus status = ReadStatusHelper.FromServerValue(book.ReadStatus);
-                        string displayStatus = ReadStatusHelper.ToDisplay(status);
-                        int statusIndex = readStatusCombobox.Items.IndexOf(displayStatus);
-                        if (statusIndex >= 0)
-                            readStatusCombobox.SelectedIndex = statusIndex;
+                        ShowReadStatus(book.ReadStatus);
 
                         // Load book cover image
                         pictureLabel.Text = "Loading";

@@ -13,7 +13,6 @@ namespace Grimmory.Forms
             settingsServerTexbox.Text = settings.Server;
             settingsUserTextbox.Text = settings.User;
             settingsPasswordTextbox.Text = settings.Password;
-            isbnLookupCheckbox.Checked = settings.IsbnLookup;
             autoConnectCheckbox.Checked = settings.AutoConnect;
         }
 
@@ -22,7 +21,6 @@ namespace Grimmory.Forms
             string user = settingsUserTextbox.Text.Trim();
             string pass = settingsPasswordTextbox.Text.Trim();
             string server = settingsServerTexbox.Text.Trim();
-            bool isbnLookup = isbnLookupCheckbox.Checked;
             bool autoConnect = autoConnectCheckbox.Checked;
 
             if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass) || string.IsNullOrEmpty(server))
@@ -37,7 +35,6 @@ namespace Grimmory.Forms
                 Server = server,
                 User = user,
                 Password = pass,
-                IsbnLookup = isbnLookup,
                 AutoConnect = autoConnect
             };
 
